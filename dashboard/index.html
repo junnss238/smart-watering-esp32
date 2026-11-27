@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Watering — Telemetri IoT</title>
+<style>
+  :root {
+    --bg: #0a0908; --panel: #131110; --line: rgba(235,226,214,.1);
+    --ink: #f2ede4; --mut: #9a9184; --dim: #6b6358;
+    --gold: #d8b47e; --green: #34d399; --red: #f87171; --amber: #fbbf24;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --sans: -apple-system, 'Segoe UI', system-ui, sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--ink); font-family:var(--sans); padding:28px; -webkit-font-smoothing:antialiased; }
+  header { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:20px; flex-wrap:wrap; gap:8px; }
+  h1 { font-size:20px; letter-spacing:.04em; font-weight:600; }
+  h1 b { color:var(--gold); }
+  .sub { color:var(--mut); font-size:12px; font-family:var(--mono); }
+  .statusline { font-family:var(--mono); font-size:12px; color:var(--mut); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; vertical-align:1px; }
+  .dot.ok { background:var(--green); box-shadow:0 0 8px var(--green); }
+  .dot.bad { background:var(--red); box-shadow:0 0 8px var(--red); }
+  .stale { display:none; background:rgba(248,113,113,.08); border:1px solid rgba(248,113,113,.35); color:var(--red);
+           border-radius:10px; padding:10px 14px; margin-bottom:14px; font-family:var(--mono); font-size:12px; line-height:1.5; }
+  .stale.on { display:block; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .k { font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px; }
+  .card .v { font-size:26px; font-weight:600; font-family:var(--mono); }
+  .card .v small { font-size:13px; color:var(--mut); font-weight:400; }
+  .card .hint { font-size:11px; color:var(--dim); margin-top:4px; font-family:var(--mono); }
+  .pump-on .v { color:var(--green); }
+  .alarm .v { color:var(--red); }
+  .warn .v { color:var(--amber); }
+  .ctrl { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .btn { font-family:var(--mono); font-size:12px; letter-spacing:.06em; text-transform:uppercase;
+         background:transparent; color:var(--ink); border:1px solid var(--line);
+         border-radius:8px; padding:11px 20px; cursor:pointer; transition:.15s; }
+  .btn:hover:not(:disabled) { border-color:var(--gold); color:var(--gold); }
+  .btn.active { background:var(--gold); color:#0a0908; border-color:var(--gold); }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .btn.sm { padding:7px 12px; font-size:10px; letter-spacing:.05em; }
+  .ctrlstat { font-family:var(--mono); font-size:12px; color:var(--mut); margin-left:auto; }
+  .note { font-size:11px; color:var(--dim); font-family:var(--mono); margin-top:10px; line-height:1.5; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .panel h2 { font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.08em; margin-bottom:12px; font-weight:600; }
+  canvas { width:100%; height:200px; display:block; }
+  .visrow { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px; }
+  .viscard { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; position:relative; }
+  .viscard .vh { font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+  .viscard canvas { height:230px; cursor:crosshair; }
+  .viscard:hover { border-color:rgba(216,180,126,.28); }
+  .vcap { font-family:var(--mono); font-size:11px; color:var(--dim); margin-top:8px; line-height:1.5; }
+  .legend { display:flex; gap:16px; font-family:var(--mono); font-size:11px; color:var(--mut); margin-bottom:10px; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:0; }
+  #tip { position:fixed; pointer-events:none; z-index:50; background:#0d0b0a; border:1px solid var(--line);
+         border-radius:7px; padding:7px 10px; font-family:var(--mono); font-size:11px; color:var(--ink);
+         line-height:1.55; opacity:0; transition:opacity .12s; white-space:nowrap; box-shadow:0 6px 20px rgba(0,0,0,.5); }
+  #tip.on { opacity:1; }
+  #tip b { color:var(--gold); font-weight:600; }
+  .flash { animation:flash 1.1s ease-out; }
+  @keyframes flash { 0%,100%{ box-shadow:none; } 30%{ box-shadow:0 0 0 2px rgba(216,180,126,.6); } }
+  @media (max-width:760px){ .visrow { grid-template-columns:1fr; } }
+  .footer { color:var(--dim); font-size:11px; font-family:var(--mono); text-align:center; margin-top:8px; }
+
+  /* kalibrasi */
+  .cal { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .calbox { border:1px solid var(--line); border-radius:8px; padding:13px 14px; }
+  .calbox .ct { font-size:11px; color:var(--gold); text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+  .live { font-family:var(--mono); font-size:12px; color:var(--mut); margin-bottom:11px; }
+  .live b { color:var(--ink); font-weight:600; }
+  .fields { display:grid; grid-template-columns:1fr 1fr; gap:9px 10px; margin-bottom:11px; }
+  label.f { display:flex; flex-direction:column; gap:4px; font-size:10px; color:var(--dim);
+            text-transform:uppercase; letter-spacing:.06em; }
+  label.f input { font-family:var(--mono); font-size:13px; color:var(--ink); background:#0d0b0a;
+                  border:1px solid var(--line); border-radius:6px; padding:7px 9px; width:100%; }
+  label.f input:focus { outline:none; border-color:var(--gold); }
+  .preview { font-family:var(--mono); font-size:11px; color:var(--dim); margin-top:9px; line-height:1.6; }
+  .preview b { color:var(--green); font-weight:600; }
+  @media (max-width:600px){ body{padding:16px;} .card .v{font-size:21px;} }
+  @media (max-width:760px){ .cal { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>SMART WATERING</h1>
+    <div class="sub">Sistem penyiraman otomatis · telemetri real-time</div>
+  </div>
+  <div class="statusline"><span class="dot" id="linkdot"></span><span id="linktxt">menunggu data…</span><span id="polltxt"></span></div>
+</header>
+
+<div class="stale" id="stalewarn"></div>
+
+<div class="grid">
+  <div class="card"><div class="k">Raw ADC tanah</div><div class="v"><span id="raw">—</span></div><div class="hint" id="rawhint">kering &gt;3500 · basah &lt;600</div></div>
+  <div class="card" id="tankc"><div class="k">Level tangki</div><div class="v"><span id="tank">—</span><small> %</small></div><div class="hint" id="tanklit">—</div></div>
+  <div class="card" id="soilc"><div class="k">Kelembaban tanah</div><div class="v"><span id="soil">—</span><small> %</small></div></div>
+  <div class="card" id="pumpc"><div class="k">Pompa</div><div class="v" id="pump">—</div></div>
+  <div class="card" id="alarmc"><div class="k">Status alarm</div><div class="v" id="alarm">—</div></div>
+  <div class="card"><div class="k">WiFi RSSI</div><div class="v"><span id="rssi">—</span><small> dBm</small></div><div class="hint" id="wifiinfo">—</div></div>
+  <div class="card"><div class="k">Uptime</div><div class="v"><span id="up">—</span></div><div class="hint">heap: <span id="heap">—</span> KB</div></div>
+</div>
+
+<div class="panel">
+  <h2>Kontrol pompa manual</h2>
+  <div class="ctrl">
+    <button class="btn" id="btnAuto">Auto</button>
+    <button class="btn" id="btnOn">Nyalakan</button>
+    <button class="btn" id="btnOff">Matikan</button>
+    <span class="ctrlstat" id="cmdstat">mode: —</span>
+  </div>
+  <div class="ctrl" style="margin-top:10px">
+    <span class="ctrlstat" id="offdrive">OFF: —</span>
+    <span class="ctrlstat" id="relaystat"></span>
+  </div>
+  <div class="ctrl" style="margin-top:10px">
+    <button class="btn" id="btnBuzTest">Tes buzzer</button>
+    <span class="ctrlstat" id="buzstat">3 bip untuk cek hardware</span>
+  </div>
+  <div class="note">Alarm berbunyi otomatis saat ada masalah: tangki kritis, probe tanah fault/lepas, atau sensor tangki tidak terbaca. Bunyi 20 detik, jeda 20 detik, berulang selama masalah belum beres (produksi: 60 detik bunyi, jeda 5 menit). Mode AUTO memblokir pompa saat tangki kosong, sensor tangki tidak terbaca, atau probe tanah lepas — kondisi begitu hanya memicu alarm, bukan siraman. <b>Tombol manual menang atas semua guard:</b> "Nyalakan" selalu menyalakan pompa (juga saat tangki kosong), "Matikan" menghentikan pompa dan menahannya mati sampai Auto ditekan. Nyalakan kembali ke AUTO sendiri setelah 2 menit (produksi) / 20 detik (demo). Tombol "Tes buzzer" hanya memastikan hardware berbunyi — tidak mengubah alarm maupun mode pompa.</div>
+</div>
+
+<div class="panel" id="calpanel">
+  <h2>Kalibrasi tangki &amp; pot</h2>
+  <div class="cal">
+    <div class="calbox">
+      <div class="ct">Tangki air</div>
+      <div class="live">jarak sensor <b id="calcm">—</b> cm · isi <b id="call">—</b> L</div>
+      <div class="fields">
+        <label class="f">Panjang (cm)<input id="tankP" type="number" min="1" step="0.1" inputmode="decimal"></label>
+        <label class="f">Lebar (cm)<input id="tankL" type="number" min="1" step="0.1" inputmode="decimal"></label>
+        <label class="f">Jarak penuh (cm)<input id="calFull" type="number" min="0.5" step="0.1" inputmode="decimal"></label>
+        <label class="f">Jarak kosong (cm)<input id="calEmpty" type="number" min="1" step="0.1" inputmode="decimal"></label>
+      </div>
+      <div class="ctrl">
+        <button class="btn sm" id="btnFull">Tandai penuh</button>
+        <button class="btn sm" id="btnEmpty">Tandai kosong</button>
+      </div>
+      <div class="preview" id="tankPrev">—</div>
+    </div>
+    <div class="calbox">
+      <div class="ct">Pot &amp; media</div>
+      <div class="live">raw ADC <b id="calraw">—</b></div>
+      <div class="fields">
+        <label class="f">Raw kering<input id="calDry" type="number" min="500" max="4095" step="1" inputmode="numeric"></label>
+        <label class="f">Raw basah<input id="calWet" type="number" min="0" max="4000" step="1" inputmode="numeric"></label>
+        <label class="f">Diameter pot (cm)<input id="potD" type="number" min="1" step="0.5" inputmode="decimal"></label>
+        <label class="f">Tinggi media (cm)<input id="potH" type="number" min="1" step="0.5" inputmode="decimal"></label>
+        <label class="f">Dosis siram (detik pompa nyala)<input id="calDose" type="number" min="0.2" max="120" step="0.1" inputmode="decimal"></label>
+      </div>
+      <div class="ctrl">
+        <button class="btn sm" id="btnDry">Ambil kering</button>
+        <button class="btn sm" id="btnWet">Ambil basah</button>
+      </div>
+      <div class="preview" id="soilPrev">—</div>
+    </div>
+  </div>
+  <div class="ctrl" style="margin-top:14px">
+    <button class="btn" id="btnCalSave">Simpan kalibrasi</button>
+    <button class="btn" id="btnCalReset">Reset default</button>
+    <span class="ctrlstat" id="calstat">—</span>
+  </div>
+  <div class="note">Tandai penuh: isi tangki sampai penuh, tunggu angka jarak stabil. Tandai kosong: jalankan pompa sampai berhenti menyedot, tekan saat pompa masih jalan. Raw kering = probe di udara, raw basah = probe dicelup air. Nilai disimpan di ESP32 (NVS), jadi tahan reboot dan tidak perlu flash ulang.</div>
+</div>
+
+<div class="visrow">
+  <div class="viscard" id="tankbox">
+    <div class="vh">Tangki air — tampak potong</div>
+    <canvas id="tankvis"></canvas>
+    <div class="vcap" id="tankcap">—</div>
+  </div>
+  <div class="viscard" id="soilbox">
+    <div class="vh">Pot &amp; media — kadar air</div>
+    <canvas id="soilvis"></canvas>
+    <div class="vcap" id="soilcap">—</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Riwayat kelembaban tanah &amp; level tangki</h2>
+  <div class="legend">
+    <span><i style="background:#34d399"></i>tanah %</span>
+    <span><i style="background:#d8b47e"></i>tangki %</span>
+    <span style="margin-left:auto;color:var(--dim)">geser kursor di grafik untuk baca nilai</span>
+  </div>
+  <canvas id="chart"></canvas>
+</div>
+<div id="tip"></div>
+
+<div class="footer">refresh otomatis 4s · data terakhir · <span id="last">—</span> · device <span id="dev">—</span> · fw <span id="fw">—</span></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const BASE = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/';
+let hist = [];
+
+async function fetchLatest() {
+  try {
+    const r = await fetch(BASE + 'latest.json?ts=' + Date.now());
+    const d = await r.json();
+    if (d && d.device !== undefined) {
+      // Umur data = selisih jam server sekarang vs waktu data diterima receiver.
+      // Tanpa ini dashboard menampilkan angka beku seolah live (pernah kejadian: data 2 jam).
+      const ageS = Number.isFinite(Number(d.server_ts)) ? Math.max(0, Date.now()/1000 - Number(d.server_ts)) : null;
+      const stale = (ageS === null) || (ageS > 60);
+      $('linkdot').className = 'dot ' + (stale ? 'bad' : 'ok');
+      $('linktxt').textContent = stale ? ('OFFLINE · data ' + fmtAge(ageS) + ' lalu') : 'ONLINE';
+      const sw = $('stalewarn');
+      if (stale) {
+        sw.className = 'stale on';
+        sw.innerHTML = 'ESP32 tidak mengirim telemetri sejak ' + (d.server_time || 'waktu tidak diketahui')
+          + ' (' + fmtAge(ageS) + ' lalu). Angka di bawah adalah data TERAKHIR yang diterima, bukan kondisi sekarang. '
+          + 'Cek Serial Monitor ESP32: cari baris <b>[wifi]</b> (gagal konek) atau <b>[tel]</b> (POST gagal).';
+      } else {
+        sw.className = 'stale';
+        sw.textContent = '';
+      }
+      $('dev').textContent = d.device || 'swe-esp32';
+      $('fw').textContent = d.fw || '—';
+      $('last').textContent = (d.server_time || '—') + (stale ? ' (' + fmtAge(ageS) + ' lalu)' : '');
+      $('raw').textContent = d.soil_raw ?? '—';
+      $('rawhint').textContent = d.srail
+        ? 'PROBE LEPAS - nilai terkunci di rail, pompa diblokir'
+        : 'kering >3500 · basah <600';
+      const tankV = Number(d.tank_pct);
+      $('tank').textContent = Number.isFinite(tankV) ? tankV.toFixed(0) : '\u2014';
+      $('tanklit').textContent = (d.tank_l !== undefined && d.tank_cap_l !== undefined)
+        ? Number(d.tank_l).toFixed(2) + ' L dari ' + Number(d.tank_cap_l).toFixed(2) + ' L'
+        : 'kalibrasi belum terkirim dari ESP32';
+      const tankc = $('tankc'); tankc.className = 'card' + (d.alarm ? ' alarm' : '');
+      $('soil').textContent = d.soil_pct !== undefined ? d.soil_pct.toFixed(0) : '—';
+      const soilc = $('soilc');
+      soilc.className = 'card' + ((d.soil_pct ?? 100) < 38 ? ' warn' : '');
+      $('pump').textContent = d.pump ? 'AKTIF' : 'OFF';
+      const pumpc = $('pumpc'); pumpc.className = 'card' + (d.pump ? ' pump-on' : '');
+      $('alarm').textContent = d.alarm === 1 ? 'TANK LOW' : d.alarm === 2 ? 'SENSOR TANAH' : d.alarm === 3 ? 'SENSOR TANGKI' : 'OK';
+      const alarmc = $('alarmc'); alarmc.className = 'card' + (d.alarm ? ' alarm' : '');
+      $('rssi').textContent = d.rssi ?? '—';
+      $('wifiinfo').textContent = d.wifi_ssid ? d.wifi_ssid : (d.rssi !== undefined ? 'terkoneksi' : '—');
+      $('up').textContent = fmtUptime(d.uptime_s);
+      $('heap').textContent = d.heap_kb ?? '—';
+      $('relaystat').textContent = d.rtest ? 'tes relay berjalan…' : (d.rdrv ? 'OFF = HIGH' : 'OFF = FLOAT');
+      if (d.btest !== undefined) lastBtest = Number(d.btest);
+
+      // nilai live buat kalibrasi
+      pushLive(d);
+      liveCm = (d.tank_ok && Number.isFinite(Number(d.tank_cm))) ? Number(d.tank_cm) : null;
+      liveRaw = Number.isFinite(Number(d.soil_raw)) ? Number(d.soil_raw) : null;
+      $('calcm').textContent = liveCm === null ? '—' : liveCm.toFixed(1);
+      $('calraw').textContent = liveRaw === null ? '—' : liveRaw;
+      $('call').textContent = d.tank_l !== undefined ? Number(d.tank_l).toFixed(2) : '—';
+      renderCal();
+    } else {
+      $('linkdot').className = 'dot bad';
+      $('linktxt').textContent = 'menunggu telemetry pertama…';
+    }
+  } catch(e) {
+    $('linkdot').className = 'dot bad';
+    $('linktxt').textContent = 'server tidak terjangkau';
+  }
+}
+
+async function fetchHistory() {
+  try {
+    const r = await fetch(BASE + 'history.jsonl?ts=' + Date.now());
+    const txt = await r.text();
+    const rows = txt.trim().split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch(e){ return null; } }).filter(x => x && x.soil_pct !== undefined && x.tank_pct !== undefined);
+    const last300 = rows.slice(-300);
+    if (last300.length >= 2 || (last300.length === 1 && hist.length === 0)) {
+      hist = last300;
+      chartAnim = 0;
+      draw();
+    } else if (last300.length === 1) {
+      hist = [...hist.slice(-299), ...last300];
+      chartAnim = 0;
+      draw();
+    }
+  } catch(e) {}
+}
+
+function fmtUptime(s) {
+  if (s === undefined || s === null) return '—';
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
+  return h + 'j ' + m + 'm';
+}
+
+function fmtAge(s) {
+  if (s === null || s === undefined || !Number.isFinite(s)) return 'tidak diketahui';
+  if (s < 60) return Math.round(s) + ' detik';
+  if (s < 3600) return Math.round(s/60) + ' menit';
+  if (s < 86400) return Math.round(s/3600) + ' jam';
+  return Math.round(s/86400) + ' hari';
+}
+
+// ---------- visualisasi live ----------
+const MONO = "'JetBrains Mono', ui-monospace, monospace";
+const SANS = "Inter, system-ui, -apple-system, sans-serif";
+let live = { tank:0, soil:0, cm:null, raw:null, pump:0, srail:0, liters:null, cap:null, alarm:0, stale:true };
+let dispT = 0, dispS = 0, hoverIdx = -1, chartAnim = 0;
+
+function pushLive(d) {
+  const num = v => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+  const t = num(d.tank_pct), s = num(d.soil_pct);
+  live.tank = t === null ? live.tank : Math.max(0, Math.min(100, t));
+  live.soil = s === null ? live.soil : Math.max(0, Math.min(100, s));
+  live.cm = num(d.tank_cm); live.raw = num(d.soil_raw);
+  live.liters = num(d.tank_l); live.cap = num(d.tank_cap_l);
+  live.pump = d.pump ? 1 : 0; live.srail = d.srail ? 1 : 0;
+  live.alarm = Number(d.alarm) || 0;
+  const st = num(d.server_ts);
+  live.stale = st === null || (Date.now() / 1000 - st) > 60;
+  const ct = $('tankcap'), cs = $('soilcap');
+  if (ct) ct.innerHTML = live.cm === null
+    ? 'sensor tangki tidak terbaca'
+    : 'jarak <b>' + live.cm.toFixed(1) + ' cm</b>'
+      + (live.liters !== null && live.cap ? ' · <b>' + live.liters.toFixed(2) + ' L</b> dari ' + live.cap.toFixed(2) + ' L' : '')
+      + (live.tank < 10 ? ' · <span style="color:#f87171">di bawah batas kering 10%</span>' : '');
+  if (cs) cs.innerHTML = live.srail
+    ? '<span style="color:#f87171">probe lepas</span> · raw ' + (live.raw === null ? '—' : live.raw) + ' terkunci di rail'
+    : 'raw ADC <b>' + (live.raw === null ? '—' : live.raw) + '</b> · ' + (live.soil < 38 ? 'media kering' : 'media lembap');
+}
+
+function fit(c, fallbackH) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 320;
+  const h = c.clientHeight || fallbackH;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// Tangki: ketinggian air = level terukur, permukaan bergelombang, gelembung saat pompa nyala
+function drawTank(ts) {
+  const c = $('tankvis'); if (!c) return;
+  const { ctx, w, h } = fit(c, 230);
+  const tw = Math.min(w * 0.46, 104), th = h - 34;
+  const x0 = (w - tw) / 2, y0 = 6;
+  const lv = Math.max(0, Math.min(100, dispT)) / 100;
+  const wh = (th - 4) * lv, wy = y0 + th - 2 - wh;
+
+  roundRect(ctx, x0, y0, tw, th, 9);
+  ctx.fillStyle = 'rgba(235,226,214,.03)'; ctx.fill();
+  ctx.strokeStyle = live.alarm === 1 ? 'rgba(248,113,113,.5)' : 'rgba(235,226,214,.16)';
+  ctx.lineWidth = 1.5; ctx.stroke();
+
+  if (wh > 1) {
+    ctx.save();
+    roundRect(ctx, x0 + 2, y0 + 2, tw - 4, th - 4, 8);
+    ctx.clip();
+    const amp = Math.min(2.4, wh * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + th);
+    ctx.lineTo(x0, wy);
+    for (let x = 0; x <= tw; x += 2) {
+      ctx.lineTo(x0 + x, wy + Math.sin(x / 14 + ts / 520) * amp + Math.sin(x / 7 - ts / 380) * amp * 0.4);
+    }
+    ctx.lineTo(x0 + tw, y0 + th);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, wy, 0, y0 + th);
+    g.addColorStop(0, live.stale ? 'rgba(154,145,132,.3)' : 'rgba(52,211,153,.55)');
+    g.addColorStop(1, live.stale ? 'rgba(107,99,88,.2)' : 'rgba(16,116,104,.32)');
+    ctx.fillStyle = g; ctx.fill();
+
+    if (live.pump && !live.stale) {
+      for (let i = 0; i < 7; i++) {
+        const pr = ((ts / 1200) + i / 7) % 1;
+        const bx = x0 + 10 + ((i * 37) % Math.max(8, tw - 20));
+        const by = y0 + th - 6 - pr * Math.max(10, wh - 8);
+        ctx.beginPath(); ctx.arc(bx, by, 1 + (i % 3) * 0.5, 0, 6.2832);
+        ctx.fillStyle = 'rgba(235,255,250,' + (0.4 * (1 - pr)).toFixed(3) + ')'; ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  const ty = y0 + th - 2 - (th - 4) * 0.10;
+  ctx.save();
+  ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(248,113,113,.45)';
+  ctx.beginPath(); ctx.moveTo(x0 - 5, ty); ctx.lineTo(x0 + tw + 5, ty); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(248,113,113,.75)'; ctx.font = '9px ' + MONO; ctx.textAlign = 'left';
+  ctx.fillText('10%', x0 + tw + 7, ty + 3);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = live.alarm === 1 ? '#f87171' : (live.stale ? '#9a9184' : '#f2ede4');
+  ctx.font = '600 26px ' + SANS;
+  ctx.fillText(Math.round(dispT) + '%', x0 + tw / 2, y0 + th * 0.52);
+  ctx.fillStyle = '#9a9184'; ctx.font = '10px ' + MONO;
+  ctx.fillText(live.liters !== null && live.cap ? live.liters.toFixed(2) + ' / ' + live.cap.toFixed(2) + ' L' : 'liter belum dikirim',
+               x0 + tw / 2, y0 + th * 0.52 + 15);
+  ctx.fillStyle = '#6b6358';
+  ctx.fillText(live.cm === null ? 'sensor tidak terbaca' : 'jarak ' + live.cm.toFixed(1) + ' cm', x0 + tw / 2, y0 + th + 15);
+  ctx.textAlign = 'left';
+}
+
+// Pot: zona basah naik dari dasar sesuai kelembapan, probe digambar sesuai posisi nyata
+function drawSoil(ts) {
+  const c = $('soilvis'); if (!c) return;
+  const { ctx, w, h } = fit(c, 230);
+  const top = Math.min(w * 0.58, 142), bot = top * 0.74;
+  const cx = w / 2, yTop = 30, yBot = h - 20;
+  const potH = yBot - yTop;
+  const m = Math.max(0, Math.min(100, dispS)) / 100;
+
+  ctx.beginPath();
+  ctx.moveTo(cx - top / 2, yTop); ctx.lineTo(cx + top / 2, yTop);
+  ctx.lineTo(cx + bot / 2, yBot); ctx.lineTo(cx - bot / 2, yBot);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(235,226,214,.03)'; ctx.fill();
+  ctx.strokeStyle = live.alarm === 2 ? 'rgba(248,113,113,.5)' : 'rgba(235,226,214,.16)';
+  ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx - top / 2 + 3, yTop + 3); ctx.lineTo(cx + top / 2 - 3, yTop + 3);
+  ctx.lineTo(cx + bot / 2 - 3, yBot - 3); ctx.lineTo(cx - bot / 2 + 3, yBot - 3);
+  ctx.closePath();
+  ctx.clip();
+  ctx.fillStyle = '#3a2a1c'; ctx.fillRect(cx - top, yTop, top * 2, potH);
+  const zw = potH * m;
+  if (zw > 1) {
+    const g = ctx.createLinearGradient(0, yBot - zw, 0, yBot);
+    g.addColorStop(0, 'rgba(74,124,94,.4)');
+    g.addColorStop(1, 'rgba(34,88,68,.85)');
+    ctx.fillStyle = g; ctx.fillRect(cx - top, yBot - zw, top * 2, zw);
+  }
+  for (let i = 0; i < 46; i++) {
+    const rx = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
+    const ry = ((Math.sin(i * 78.233) * 12345.6789) % 1 + 1) % 1;
+    const px = cx - top / 2 + 6 + rx * (top - 12);
+    const py = yTop + 8 + ry * (potH - 16);
+    const wet = py > yBot - zw;
+    ctx.beginPath(); ctx.arc(px, py, 1 + (i % 3) * 0.4, 0, 6.2832);
+    ctx.fillStyle = wet ? 'rgba(120,190,150,.22)' : 'rgba(235,200,160,.13)'; ctx.fill();
+  }
+  ctx.restore();
+
+  // probe: turun ke media kalau terbaca, mengambang + putus-putus kalau lepas
+  const rx = cx + top * 0.17;
+  const tipY = live.srail ? yTop - 12 : yTop + potH * 0.62;
+  ctx.save();
+  ctx.setLineDash(live.srail ? [5, 4] : []);
+  ctx.strokeStyle = live.srail ? 'rgba(248,113,113,.8)' : 'rgba(200,210,220,.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(rx, 4); ctx.lineTo(rx, tipY); ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(rx, tipY, 3.2, 0, 6.2832);
+  ctx.fillStyle = live.srail ? '#f87171' : '#34d399'; ctx.fill();
+
+  if (live.pump && !live.stale) {
+    for (let i = 0; i < 3; i++) {
+      const pr = ((ts / 700) + i / 3) % 1;
+      const dy = 6 + pr * (yTop - 14);
+      ctx.beginPath(); ctx.arc(cx - 26 + i * 26, dy, 1.6, 0, 6.2832);
+      ctx.fillStyle = 'rgba(120,200,255,' + (0.6 * (1 - pr)).toFixed(3) + ')'; ctx.fill();
+    }
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = live.srail ? '#f87171' : (live.stale ? '#9a9184' : '#f2ede4');
+  ctx.font = '600 24px ' + SANS;
+  ctx.fillText(live.srail ? '—' : Math.round(dispS) + '%', cx - top * 0.14, yTop + potH * 0.42);
+  ctx.font = '10px ' + MONO; ctx.fillStyle = '#9a9184';
+  ctx.fillText(live.srail ? 'PROBE LEPAS' : 'kadar air', cx - top * 0.14, yTop + potH * 0.42 + 14);
+  ctx.fillStyle = '#6b6358'; ctx.font = '10px ' + MONO;
+  ctx.fillText(live.raw === null ? 'raw —' : 'raw ' + live.raw, cx, yBot + 14);
+  ctx.textAlign = 'left';
+}
+
+function showTip(html, x, y) {
+  const t = $('tip'); if (!t) return;
+  t.innerHTML = html;
+  t.classList.add('on');
+  const r = t.getBoundingClientRect ? t.getBoundingClientRect() : { width: 0, height: 0 };
+  const vw = window.innerWidth || 1200;
+  let left = x + 14, top = y - r.height - 12;
+  if (left + r.width > vw - 8) left = Math.max(8, x - r.width - 14);
+  if (top < 8) top = y + 18;
+  t.style.left = left + 'px'; t.style.top = top + 'px';
+}
+function hideTip() { const t = $('tip'); if (t) t.classList.remove('on'); }
+
+function draw() {
+  const c = $('chart'); if (!c) return;
+  const { ctx, w: W, h: H } = fit(c, 200);
+  if (hist.length < 2) {
+    ctx.fillStyle = '#6b6358'; ctx.font = '12px ' + MONO;
+    ctx.fillText('belum cukup data — tunggu 2+ telemetry', 12, H / 2);
+    return;
+  }
+  const pad = { l: 36, r: 42, t: 12, b: 22 };
+  const soils = hist.map(d => d.soil_pct), tanks = hist.map(d => d.tank_pct);
+  const tLo = 0, tHi = 100;
+  const hMin = Math.min(...tanks), hMax = Math.max(...tanks);
+  const padH = (hMax - hMin) * 0.2 || 5;
+  const hLo = Math.max(0, hMin - padH), hHi = Math.min(100, hMax + padH);
+  const n = Math.max(2, Math.ceil(hist.length * (1 - Math.pow(1 - chartAnim, 3))));
+  const X = i => pad.l + (W - pad.l - pad.r) * (i / (hist.length - 1));
+  const YT = v => pad.t + (H - pad.t - pad.b) * (1 - (v - tLo) / (tHi - tLo));
+  const YH = v => pad.t + (H - pad.t - pad.b) * (1 - (v - hLo) / (hHi - hLo));
+
+  ctx.strokeStyle = 'rgba(235,226,214,.07)'; ctx.fillStyle = '#6b6358';
+  ctx.font = '10px ' + MONO; ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const y = pad.t + (H - pad.t - pad.b) * g / 4;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+  }
+  ctx.fillText(tHi.toFixed(0) + '%', 4, pad.t + 8);
+  ctx.fillText(tLo.toFixed(0) + '%', 4, H - pad.b - 2);
+  ctx.fillStyle = 'rgba(216,180,126,.75)';
+  ctx.fillText(hHi.toFixed(0) + '%', W - pad.r + 6, pad.t + 8);
+  ctx.fillText(hLo.toFixed(0) + '%', W - pad.r + 6, H - pad.b - 2);
+
+  const pts = hist.slice(0, n);
+  // area tanah
+  ctx.beginPath();
+  pts.forEach((d, i) => { const x = X(i), y = YT(d.soil_pct); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  const lastX = X(pts.length - 1);
+  ctx.lineTo(lastX, H - pad.b); ctx.lineTo(pad.l, H - pad.b); ctx.closePath();
+  const ag = ctx.createLinearGradient(0, pad.t, 0, H - pad.b);
+  ag.addColorStop(0, 'rgba(52,211,153,.22)');
+  ag.addColorStop(1, 'rgba(52,211,153,0)');
+  ctx.fillStyle = ag; ctx.fill();
+
+  ctx.lineWidth = 1.8; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  pts.forEach((d, i) => { const x = X(i), y = YT(d.soil_pct); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.strokeStyle = '#34d399'; ctx.stroke();
+  ctx.beginPath();
+  pts.forEach((d, i) => { const x = X(i), y = YH(d.tank_pct); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.strokeStyle = '#d8b47e'; ctx.stroke();
+
+  // titik terakhir berdenyut
+  if (n >= hist.length) {
+    const ly = YT(hist[hist.length - 1].soil_pct);
+    const pulse = 2.5 + Math.sin(performance.now() / 420) * 1.2;
+    ctx.beginPath(); ctx.arc(lastX, ly, Math.max(3, pulse), 0, 6.2832);
+    ctx.fillStyle = 'rgba(52,211,153,.25)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(lastX, ly, 2.4, 0, 6.2832);
+    ctx.fillStyle = '#34d399'; ctx.fill();
+  }
+
+  // kursor
+  if (hoverIdx >= 0 && hoverIdx < n) {
+    const x = X(hoverIdx), d = hist[hoverIdx];
+    ctx.save();
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(235,226,214,.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, H - pad.b); ctx.stroke();
+    ctx.restore();
+    [['#34d399', YT(d.soil_pct)], ['#d8b47e', YH(d.tank_pct)]].forEach(([col, y]) => {
+      ctx.beginPath(); ctx.arc(x, y, 3.4, 0, 6.2832);
+      ctx.fillStyle = col; ctx.fill();
+      ctx.strokeStyle = '#0a0908'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+  }
+
+  ctx.fillStyle = '#6b6358'; ctx.font = '10px ' + MONO;
+  const step = Math.max(1, Math.floor(hist.length / 6));
+  for (let i = 0; i < hist.length; i += step) {
+    const t = hist[i].server_time ? hist[i].server_time.slice(11, 16) : '';
+    const x = X(i);
+    ctx.fillText(t, Math.min(W - 42, Math.max(0, x - 16)), H - 6);
+  }
+}
+
+function tipForRow(d) {
+  const t = d.server_time ? d.server_time.slice(11, 16) : '';
+  return '<b>' + t + '</b><br>tanah ' + Number(d.soil_pct).toFixed(0) + '%<br>tangki ' + Number(d.tank_pct).toFixed(0) + '%';
+}
+
+function bindViz() {
+  const cv = $('chart');
+  if (cv && typeof cv.addEventListener === 'function') {
+    cv.addEventListener('mousemove', e => {
+      if (hist.length < 2) return;
+      const r = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+      if (!r) return;
+      const W = r.width, padL = 36, padR = 42;
+      const rel = (e.clientX - r.left - padL) / Math.max(1, W - padL - padR);
+      const i = Math.round(rel * (hist.length - 1));
+      if (i < 0 || i >= hist.length) { hoverIdx = -1; hideTip(); draw(); return; }
+      hoverIdx = i;
+      showTip(tipForRow(hist[i]), e.clientX, e.clientY);
+      draw();
+    });
+    cv.addEventListener('mouseleave', () => { hoverIdx = -1; hideTip(); draw(); });
+  }
+  const tv = $('tankvis');
+  if (tv && typeof tv.addEventListener === 'function') {
+    tv.addEventListener('mousemove', e => {
+      showTip('<b>tangki ' + Math.round(live.tank) + '%</b><br>'
+        + (live.cm === null ? 'jarak tidak terbaca' : 'jarak ' + live.cm.toFixed(1) + ' cm') + '<br>'
+        + (live.liters !== null && live.cap ? live.liters.toFixed(2) + ' / ' + live.cap.toFixed(2) + ' L' : 'liter belum dikirim'), e.clientX, e.clientY);
+    });
+    tv.addEventListener('mouseleave', hideTip);
+    tv.addEventListener('click', () => {
+      const p = $('calpanel');
+      if (p && p.scrollIntoView) p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (p) { p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+    });
+  }
+  const sv = $('soilvis');
+  if (sv && typeof sv.addEventListener === 'function') {
+    sv.addEventListener('mousemove', e => {
+      showTip('<b>' + (live.srail ? 'probe lepas' : 'tanah ' + Math.round(live.soil) + '%') + '</b><br>raw ADC '
+        + (live.raw === null ? '—' : live.raw) + (live.srail ? '<br>pompa diblokir' : ''), e.clientX, e.clientY);
+    });
+    sv.addEventListener('mouseleave', hideTip);
+    sv.addEventListener('click', () => {
+      const p = $('calpanel');
+      if (p && p.scrollIntoView) p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (p) { p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+    });
+  }
+}
+
+function startViz() {
+  const step = ts => {
+    dispT += (live.tank - dispT) * 0.10;
+    dispS += (live.soil - dispS) * 0.10;
+    if (Math.abs(live.tank - dispT) < 0.05) dispT = live.tank;
+    if (Math.abs(live.soil - dispS) < 0.05) dispS = live.soil;
+    drawTank(ts || 0); drawSoil(ts || 0);
+    if (chartAnim < 1) { chartAnim = Math.min(1, chartAnim + 0.05); draw(); }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(step);
+  };
+  step(0);
+}
+
+bindViz();
+startViz();
+window.addEventListener('resize', () => { if (hist.length) draw(); });
+
+// ---- kontrol pompa manual ----
+let cmdMode = 'auto';
+let lastBtest = -1;   // btest terakhir yang dikonfirmasi ESP32 lewat telemetry
+let offDrive = 'high';
+function applyCmdUI(mode, seq, od) {
+  cmdMode = (mode === 'on' || mode === 'off' || mode === 'test') ? mode : 'auto';
+  if (od === 'high' || od === 'float') offDrive = od;
+  const map = { auto: 'btnAuto', on: 'btnOn', off: 'btnOff' };
+  Object.entries(map).forEach(([m, id]) => {
+    const b = $(id); if (b) b.classList.toggle('active', m === cmdMode);
+  });
+  $('offdrive').textContent = 'OFF drive: ' + (offDrive === 'high' ? 'HIGH 3.3V' : 'FLOAT (bahaya)');
+  $('cmdstat').textContent = 'mode: ' + cmdMode.toUpperCase() + (seq ? ' · seq ' + seq : '');
+}
+async function fetchCmd() {
+  try {
+    const r = await fetch(BASE + 'cmd.json?ts=' + Date.now());
+    const d = await r.json();
+    applyCmdUI(d.mode, d.seq, d.off_drive);
+    if (!calDirty) fillCalForm(d);
+  } catch (e) {}
+}
+async function sendCmd(mode, off_drive) {
+  const ids = ['btnAuto', 'btnOn', 'btnOff'];
+  ids.forEach(id => { const b = $(id); if (b) b.disabled = true; });
+  try {
+    const body = { mode };
+    if (off_drive) body.off_drive = off_drive;
+    const r = await fetch(BASE + 'cmd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    applyCmdUI(d.mode, d.seq, d.off_drive);
+  } catch (e) {
+    $('cmdstat').textContent = 'gagal kirim perintah';
+  } finally {
+    ids.forEach(id => { const b = $(id); if (b) b.disabled = false; });
+  }
+}
+$('btnAuto').addEventListener('click', () => sendCmd('auto'));
+$('btnOn').addEventListener('click', () => sendCmd('on'));
+$('btnOff').addEventListener('click', () => sendCmd('off'));
+$('btnBuzTest').addEventListener('click', async () => {
+  const b = $('btnBuzTest'); b.disabled = true;
+  $('buzstat').textContent = 'mengirim perintah tes…';
+  try {
+    const r = await fetch(BASE + 'cmd', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ btest: true })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    const sent = Number(d.btest);
+    $('buzstat').textContent = 'perintah terkirim (#' + sent + ') · tunggu ESP32 polling ≤ 3s';
+    // konfirmasi: ESP32 sudah menjalankan tes saat btest di telemetry == nilai yang dikirim
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (lastBtest >= sent) {
+        clearInterval(iv);
+        $('buzstat').textContent = 'tes dijalankan ESP32 (#' + lastBtest + ') — kalau tidak ada bunyi, cek wiring pin 26';
+        lastBtest = sent;
+      } else if (Date.now() - t0 > 12000) {
+        clearInterval(iv);
+        $('buzstat').textContent = 'perintah terkirim, ESP32 belum konfirmasi — cek online/telemetry';
+      }
+    }, 1000);
+  } catch (e) {
+    $('buzstat').textContent = 'gagal: ' + e.message;
+  } finally { b.disabled = false; }
+});
+
+// ---- kalibrasi tangki & pot ----
+// tfull/tempty/tarea/sdry/swet/potl dikirim ke ESP32 dan disimpan di NVS.
+// Panjang/lebar/diameter/tinggi cuma alat bantu UI (disimpan di localStorage).
+const CAL_DEF = { tfull: 3.9, tempty: 11.9, tarea: 154, sdry: 3500, swet: 600, potl: 0, dose: 1200 };
+let calUI = Object.assign({}, CAL_DEF);
+let liveCm = null, liveRaw = null, calDirty = false;
+let plEdited = false, potEdited = false;   // true = user sudah ubah dimensi fisik
+
+const numOf = id => { const el = $(id); if (!el) return null; const v = parseFloat(el.value); return Number.isFinite(v) ? v : null; };
+const lsGet = k => { const v = parseFloat(localStorage.getItem('sw.' + k)); return Number.isFinite(v) ? v : null; };
+const lsSet = (k, v) => { if (Number.isFinite(v)) localStorage.setItem('sw.' + k, v); };
+// Dimensi fisik (P/L pot) cuma alat bantu UI. Kalau user belum pernah isi,
+// turunkan dari luas/volume yang tersimpan di ESP32 — bukan dari default.
+const PL_FROM_LS  = lsGet('tankP') !== null && lsGet('tankL') !== null;
+const POT_FROM_LS = lsGet('potD') !== null && lsGet('potH') !== null;
+
+function areaFromPL() {
+  if (!plEdited) return calUI.tarea;          // area dari ESP32 tetap acuan sampai user ubah P/L
+  const p = numOf('tankP'), l = numOf('tankL');
+  return (p && l) ? p * l : calUI.tarea;
+}
+function potVolFromDH() {
+  if (!potEdited) return calUI.potl;
+  const d = numOf('potD'), h = numOf('potH');
+  return (d && h) ? Math.PI * Math.pow(d/2, 2) * h / 1000 : calUI.potl;
+}
+function readCalForm() {
+  return {
+    tfull:  numOf('calFull')  ?? calUI.tfull,
+    tempty: numOf('calEmpty') ?? calUI.tempty,
+    tarea:  areaFromPL(),
+    sdry:   numOf('calDry')   ?? calUI.sdry,
+    swet:   numOf('calWet')   ?? calUI.swet,
+    potl:   potVolFromDH(),
+    dose:   (numOf('calDose') !== null ? numOf('calDose') * 1000 : calUI.dose)
+  };
+}
+function fillCalForm(c) {
+  const src = Object.assign({}, CAL_DEF, c || {});
+  $('calFull').value  = Number(src.tfull).toFixed(1);
+  $('calEmpty').value = Number(src.tempty).toFixed(1);
+  $('calDry').value   = Math.round(Number(src.sdry));
+  $('calWet').value   = Math.round(Number(src.swet));
+  $('calDose').value  = (Number(src.dose) / 1000).toFixed(1);
+  if (!PL_FROM_LS) {
+    const side = Math.sqrt(Number(src.tarea) || CAL_DEF.tarea);
+    $('tankP').value = side.toFixed(1);
+    $('tankL').value = side.toFixed(1);
+  }
+  if (!POT_FROM_LS && Number(src.potl) > 0) {
+    $('potD').value = (2 * Math.sqrt(Number(src.potl) * 1000 / (Math.PI * 10))).toFixed(1);
+    $('potH').value = '10.0';
+  }
+  // calUI = keadaan yang benar-benar tersimpan di ESP32. Dimensi P/L/pot baru
+  // menimpa area/volume setelah user mengubahnya sendiri (plEdited/potEdited).
+  calUI = { tfull: Number(src.tfull), tempty: Number(src.tempty), tarea: Number(src.tarea),
+            sdry: Number(src.sdry), swet: Number(src.swet), potl: Number(src.potl),
+            dose: Number(src.dose) };
+  plEdited = false;
+  potEdited = false;
+  renderCal();
+}
+function renderCal() {
+  const c = readCalForm();
+  const capL = c.tarea * (c.tempty - c.tfull) / 1000;
+  const perCm = c.tarea / 1000;   // L per cm ketinggian air
+  if (liveCm !== null && c.tempty > c.tfull) {
+    const pct = Math.max(0, Math.min(100, (c.tempty - liveCm) / (c.tempty - c.tfull) * 100));
+    const lit = Math.max(0, Math.min(capL, perCm * (c.tempty - liveCm)));
+    $('tankPrev').innerHTML = 'kapasitas <b>' + capL.toFixed(2) + ' L</b> · ' + perCm.toFixed(3) +
+      ' L/cm · sekarang <b>' + pct.toFixed(0) + '%</b> = <b>' + lit.toFixed(2) + ' L</b>';
+  } else {
+    $('tankPrev').innerHTML = 'kapasitas <b>' + capL.toFixed(2) + ' L</b> · ' + perCm.toFixed(3) + ' L/cm' +
+      (liveCm === null ? ' · sensor tangki belum baca' : '');
+  }
+  const potv = potVolFromDH();
+  const soilTxt = (liveRaw !== null && c.sdry > c.swet)
+    ? 'raw ' + liveRaw + ' = <b>' + Math.max(0, Math.min(100, (c.sdry - liveRaw) * 100 / (c.sdry - c.swet))).toFixed(0) + '%</b> · ambang siram 38%'
+    : 'raw ' + (liveRaw === null ? '—' : liveRaw);
+  const doseS = (c.dose || 0) / 1000;
+  const nPulse = Math.max(1, Math.round(doseS / 0.4));
+  const wallS = doseS * 3;   // 400ms nyala / 800ms jeda
+  $('soilPrev').innerHTML = soilTxt + (potv > 0
+    ? ' · volume pot <b>' + potv.toFixed(2) + ' L</b> (1% = ' + (potv * 10).toFixed(0) + ' ml)'
+    : '') +
+    ' · dosis <b>' + doseS.toFixed(1) + ' s</b> pompa nyala = ' + nPulse +
+    ' pulsa 0.4s, total ' + wallS.toFixed(1) + ' s';
+}
+
+['tankP','tankL','calFull','calEmpty','calDry','calWet','potD','potH','calDose'].forEach(id => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener('input', () => {
+    calDirty = true;
+    if (id === 'tankP' || id === 'tankL') plEdited = true;
+    if (id === 'potD'  || id === 'potH')  potEdited = true;
+    lsSet('tankP', numOf('tankP')); lsSet('tankL', numOf('tankL'));
+    lsSet('potD', numOf('potD'));   lsSet('potH', numOf('potH'));
+    renderCal();
+  });
+});
+function setField(id, v, label) {
+  if (v === null) { $('calstat').textContent = 'sensor belum baca ' + label + ' — tunggu telemetry'; return; }
+  $(id).value = v.toFixed(1);
+  calDirty = true;
+  renderCal();
+  $('calstat').textContent = label + ' ditandai dari bacaan live — belum disimpan';
+}
+$('btnFull').addEventListener('click',  () => setField('calFull',  liveCm,  'jarak penuh'));
+$('btnEmpty').addEventListener('click', () => setField('calEmpty', liveCm,  'jarak kosong'));
+$('btnDry').addEventListener('click',   () => { if (liveRaw === null) { $('calstat').textContent = 'raw ADC belum ada'; return; }
+  $('calDry').value = liveRaw; calDirty = true; renderCal(); $('calstat').textContent = 'raw kering diambil dari bacaan live — belum disimpan'; });
+$('btnWet').addEventListener('click',   () => { if (liveRaw === null) { $('calstat').textContent = 'raw ADC belum ada'; return; }
+  $('calWet').value = liveRaw; calDirty = true; renderCal(); $('calstat').textContent = 'raw basah diambil dari bacaan live — belum disimpan'; });
+
+async function saveCal(payload) {
+  const b = $('btnCalSave'); b.disabled = true;
+  $('calstat').textContent = 'mengirim…';
+  try {
+    const r = await fetch(BASE + 'cmd', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cal: payload })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    calUI = Object.assign({}, payload);
+    calDirty = false;
+    $('calstat').textContent = 'tersimpan · cseq ' + d.cseq + ' · ESP32 terapkan ≤ 5s';
+  } catch (e) {
+    $('calstat').textContent = 'gagal: ' + e.message;
+  } finally { b.disabled = false; }
+}
+$('btnCalSave').addEventListener('click', () => saveCal(readCalForm()));
+$('btnCalReset').addEventListener('click', () => {
+  fillCalForm(CAL_DEF);
+  saveCal(CAL_DEF);
+});
+
+// pulihkan dimensi dari sesi sebelumnya
+[['tankP','tankP'],['tankL','tankL'],['potD','potD'],['potH','potH']].forEach(([id, key]) => {
+  const v = lsGet(key);
+  if (v !== null) $(id).value = v;
+});
+fillCalForm(CAL_DEF);
+
+fetchLatest(); fetchHistory(); fetchCmd();
+setInterval(fetchLatest, 4000);
+setInterval(fetchHistory, 15000);
+setInterval(fetchCmd, 5000);
+
+// Poll ESP32 = GET /watering/cmd tiap 3-5s. Kalau angka ini membesar berarti ESP32
+// sudah tidak menghubungi server sama sekali (WiFi putus / board mati), bukan cuma
+// telemetrinya yang telat.
+async function fetchPoll() {
+  try {
+    const r = await fetch('/watering/poll?t=' + Date.now());
+    const p = await r.json();
+    $('polltxt').textContent = (p.age_s === null)
+      ? ' · ESP belum pernah polling sejak receiver restart'
+      : ' · poll ESP ' + fmtAge(p.age_s) + ' lalu';
+  } catch (e) { /* diamkan, indikator utama tetap staleness telemetri */ }
+}
+fetchPoll();
+setInterval(fetchPoll, 5000);
+</script>
+</body>
+</html>

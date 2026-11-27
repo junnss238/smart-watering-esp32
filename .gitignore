@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+
+# Data runtime
+latest.json
+history.jsonl
+cmd.json
+
+# Arduino
+build/
+*.bin
+*.elf
+
+# Editor
+.vscode/
+.idea/
+.DS_Store

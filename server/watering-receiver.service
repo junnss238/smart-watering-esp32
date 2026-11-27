@@ -1,0 +1,13 @@
+[Unit]
+Description=Smart Watering ESP32 telemetry receiver
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/smart-watering/watering_receiver.py
+Restart=always
+RestartSec=5
+User=www-data
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
