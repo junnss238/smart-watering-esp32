@@ -37,15 +37,19 @@ ESP32           5V adaptor sendiri (JANGAN satu rail dengan pompa)
 Relay: **ON = pin LOW**, **OFF = pin ditarik 3.3V**. Modul ini butuh VCC 3V3 supaya
 ambangnya cocok dengan GPIO ESP32. `high-Z` dilarang (pin ngambang = relay nyala).
 
-## Tangki (kalibrasi 12 Nov)
+## Tangki (kalibrasi aktif, diubah dari dashboard 20 Nov)
 
 ```
 sensor 13.9 cm di atas dasar
-100%  = cm 3.9   (air 10 cm, batas aman sensor)   ~1.50 L
-  0%  = cm 11.9  (pompa kehabisan isapan, diukur saat pompa JALAN)
-alarm = 10% (cm 11.1)
-backflow ~0.40 L: setelah pompa mati, air di selang balik ke tangki (cm 11.9 -> 9.1)
+100%  = cm 4.2   (air 10 cm, batas aman sensor)   ~1.79 L
+  0%  = cm 14.8  (pompa kehabisan isapan, diukur saat pompa JALAN)
+alarm = 10% (cm 14.1)
+backflow: setelah pompa mati, air di selang balik ke tangki dan level naik lagi
 ```
+
+Kalibrasi awal (12 Nov) memakai 3.9/11.9 cm dengan luas 154 cm2 (~1.50 L). Nilai itu sudah
+diganti: luas penampang 169 cm2, rentang 10.6 cm, kapasitas 1.79 L. Yang berlaku adalah
+angka di atas — cek `latest.json` field `tfull`/`tempty`/`tarea` untuk memastikan.
 Karena backflow, level turun saat menyiram lalu naik lagi. Alarm baru dinilai
 setelah pompa diam `TANK_SETTLE_MS` (60 detik) supaya tidak bunyi tiap siklus.
 0% **harus** diukur saat pompa jalan — angka setelah settle bukan level pompa.
