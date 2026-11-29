@@ -117,5 +117,13 @@ Salin `dashboard/index.html` ke direktori yang disajikan reverse proxy
 - Persentase level tangki dihitung dari tinggi, bukan volume sebenarnya (tangki berbentuk kerucut)
 
 ## Kredit
+Kelompok 55 — Praktikum Internet of Things IF-H, Program Studi Informatika,
+Universitas Pembangunan Nasional "Veteran" Yogyakarta.
 
-M Arjun Nabila (123240156) — Program Studi Teknik Informatika, Universitas Pembangunan Nasional "Veteran" Yogyakarta.
+- Kevin Ridoi Parhusip (123240084)
+- Muhammad Arjun Nabila (123240156)
+- Muhammad Fariz Syahada (123240158)
+- Muhammad Farelino Kelfin (123240205)
+
+Video demonstrasi: https://youtu.be/-GFPBL04m3Y
+Artikel: `docs/artikel/` (versi web: https://junnss238.github.io/smart-watering-esp32/artikel/)

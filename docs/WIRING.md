@@ -96,7 +96,7 @@ Kalau error menyebut `strftime` atau `begin` tanpa overload, board masih bukan E
 
 ## WiFi & Telemetry
 
-- SSID: `Creativekingdom` (hotspot HP), pass `12345678` — lihat config.h
+- SSID + password hotspot: isi `WIFI_SSID` / `WIFI_PASS` di blok CONFIG firmware (tidak disimpan di repo)
 - POST HTTPS tiap 30s ke https://junspace.cloud/watering/telemetry (Caddy -> receiver 8182)
 - Dashboard: https://junspace.cloud/watering/ (auto-refresh 15s)
 - Field telemetry terbaru: `fault`, `reason` (esp_reset_reason), `tank_ok`, `rdrv`, `rtest`, `mute`, `bpol`
