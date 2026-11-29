@@ -41,18 +41,7 @@ pre{background:#f6f6f6;padding:14px;overflow:auto;font-size:14px}code{font-size:
 <h2>03. Kebutuhan Perangkat Keras dan Perangkat Lunak</h2>
 <figure><img src="img/komponen-awal.jpg" alt="Komponen awal"><figcaption>Komponen awal yang dikumpulkan pada 4 November 2026 sebelum dirakit.</figcaption></figure>
 <h3>Perangkat keras</h3>
-<table>
-<tr><th>Komponen</th><th>Fungsi</th><th>Alasan pemilihan</th></tr>
-<tr><td>ESP32 DevKit V1 (30 pin) + expansion board</td><td>Pengendali utama + WiFi</td><td>WiFi bawaan, ADC 12-bit, cukup GPIO; expansion board memudahkan kabel dan catu</td></tr>
-<tr><td>YL-38 (modul sensor kelembapan tanah)</td><td>Mengukur kelembapan tanah</td><td>Murah, keluaran analog langsung ke ADC</td></tr>
-<tr><td>HC-SR04</td><td>Mengukur jarak sensor ke permukaan air tangki</td><td>Tanpa kontak dengan air, cukup akurat untuk tangki kecil</td></tr>
-<tr><td>Modul relay 1 channel</td><td>Saklar pompa</td><td>Memisahkan sirkuit pompa dari pin ESP32</td></tr>
-<tr><td>Pompa DC 5V + selang</td><td>Aktuator penyiraman</td><td>Cukup untuk pot kecil</td></tr>
-<tr><td>LCD 16x2 I2C (PCF8574, alamat 0x27)</td><td>Indikator lokal</td><td>Hanya butuh 2 pin (SDA/SCL)</td></tr>
-<tr><td>Buzzer</td><td>Alarm masalah</td><td>Peringatan tanpa perlu membuka dashboard</td></tr>
-<tr><td>Baterai 18650 + holder</td><td>Catu khusus pompa</td><td>Mencegah ESP32 reset saat pompa menyala (lihat bagian Implementasi)</td></tr>
-<tr><td>Adaptor 5V</td><td>Catu ESP32, sensor, LCD</td><td>Lebih stabil daripada USB HP</td></tr>
-</table>
+<figure><img src="img/tabel-1.png" alt="Tabel komponen perangkat keras"><figcaption>Tabel komponen perangkat keras.</figcaption></figure>
 <h3>Perangkat lunak dan platform IoT</h3>
 <ul>
 <li><strong>Arduino IDE / ArduinoDroid</strong> dengan board package <code>esp32</code> (Espressif). Firmware dibuat satu file agar bisa di-compile langsung dari HP lewat ArduinoDroid.</li>
@@ -69,16 +58,7 @@ pre{background:#f6f6f6;padding:14px;overflow:auto;font-size:14px}code{font-size:
 <h3>Diagram alir</h3>
 <figure><img src="img/alir.png" alt="Diagram alir"><figcaption>Diagram alir logika siram. Pompa hanya menyala jika tanah kering dan semua pengaman lolos; perintah manual dari dashboard diproses lebih dulu.</figcaption></figure>
 <h3>Konfigurasi pin dan wiring</h3>
-<table>
-<tr><th>Komponen</th><th>Pin komponen</th><th>Tujuan</th></tr>
-<tr><td>YL-38</td><td>VCC / A0 / GND</td><td>3V3 / GPIO34 / GND</td></tr>
-<tr><td>HC-SR04</td><td>VCC / TRIG / ECHO / GND</td><td>5V / GPIO5 / GPIO18 / GND</td></tr>
-<tr><td>Relay</td><td>VCC / IN / GND</td><td>3V3 / GPIO25 / GND</td></tr>
-<tr><td>Relay (sisi beban)</td><td>COM / NO</td><td>+ baterai 18650 / + pompa</td></tr>
-<tr><td>Pompa</td><td>−</td><td>GND baterai, disatukan dengan GND board</td></tr>
-<tr><td>LCD I2C</td><td>VCC / SDA / SCL</td><td>5V / GPIO21 / GPIO22</td></tr>
-<tr><td>Buzzer</td><td>+ / −</td><td>GPIO26 / GND</td></tr>
-</table>
+<figure><img src="img/tabel-2.png" alt="Tabel konfigurasi pin"><figcaption>Tabel konfigurasi pin.</figcaption></figure>
 <p>GPIO34 dipilih untuk sensor tanah karena termasuk ADC1, yang tetap bisa dipakai saat WiFi aktif (ADC2 ESP32 bentrok dengan WiFi). Sensor tanah diberi 3V3, bukan 5V, karena ADC ESP32 maksimal 3,3V.</p>
 <h3>Alur komunikasi IoT</h3>
 <pre>ESP32   --HTTPS POST--> /watering/telemetry --> receiver :8182 --> latest.json, history.jsonl
@@ -100,17 +80,7 @@ Browser --POST--------> /watering/cmd       (perintah ON / OFF / AUTO)</pre>
 
 <h3>Program utama</h3>
 <p>Firmware berupa satu file <code>smart_watering.ino</code> (sekitar 1.350 baris kode). Seluruh konstanta ada di blok konfigurasi paling atas, termasuk saklar <code>#define DEMO_MODE</code>:</p>
-<table>
-<tr><th>Parameter</th><th>Produksi (<code>DEMO_MODE 0</code>)</th><th>Demo (<code>DEMO_MODE 1</code>)</th></tr>
-<tr><td>Durasi siram</td><td>8 detik</td><td>4 detik</td></tr>
-<tr><td>Jeda antar siraman</td><td>30 menit</td><td>6 detik</td></tr>
-<tr><td>Batas siram per jam</td><td>6 kali</td><td>praktis tanpa batas</td></tr>
-<tr><td>Baca sensor</td><td>tiap 2 detik</td><td>tiap 1 detik</td></tr>
-<tr><td>Bacaan kering berturut-turut sebelum siram</td><td>3</td><td>2</td></tr>
-<tr><td>Kirim telemetri</td><td>tiap 30 detik</td><td>tiap 4 detik</td></tr>
-<tr><td>Cek perintah dashboard</td><td>tiap 5 detik</td><td>tiap 3 detik</td></tr>
-<tr><td>Manual ON kembali ke AUTO</td><td>2 menit</td><td>20 detik</td></tr>
-</table>
+<figure><img src="img/tabel-3.png" alt="Tabel parameter produksi vs demo"><figcaption>Tabel parameter produksi vs demo.</figcaption></figure>
 <p>Mode demo ada karena siklus produksi (jeda 30 menit) tidak mungkin diperlihatkan dalam presentasi beberapa menit. Logika pengaman tetap sama di kedua mode.</p>
 
 <h3>Pembacaan sensor dan pengendalian aktuator</h3>
@@ -132,15 +102,7 @@ Browser --POST--------> /watering/cmd       (perintah ON / OFF / AUTO)</pre>
 <p>Pengujian akhir dilakukan pada 29 November 2026 pukul 17:34–18:16 WIB dengan firmware mode demo. Semua angka di bawah diambil dari log telemetri asli di server, bukan perkiraan.</p>
 <figure><img src="img/uji-tangki.jpg" alt="Pengujian"><figcaption>Pengujian: probe tanah di gelas uji, tangki dengan sensor ultrasonik, dan pompa yang mengalirkan air.</figcaption></figure>
 <figure><img src="img/telemetri.png" alt="Grafik telemetri"><figcaption>Kelembapan tanah, level tangki, status pompa, dan alarm selama sesi uji. Lonjakan tanah ke 0% adalah saat probe sengaja dicabut atau dipindah.</figcaption></figure>
-<table>
-<tr><th>No</th><th>Skenario</th><th>Hasil yang diharapkan</th><th>Hasil terukur</th><th>Status</th></tr>
-<tr><td>1</td><td>Pengiriman telemetri</td><td>Data masuk tiap ±4 detik</td><td>469 paket dalam 41,7 menit; interval median 4,0 detik, persentil-95 4,9 detik</td><td>Sesuai</td></tr>
-<tr><td>2</td><td>Tanah kering, tangki cukup</td><td>Pompa menyala otomatis</td><td>Contoh 18:07:47: tanah 17%, tangki 81,6% → pompa ON. Total 14 kali pompa menyala otomatis selama sesi</td><td>Sesuai</td></tr>
-<tr><td>3</td><td>Tangki di bawah 10%</td><td>Pompa dikunci, alarm tangki (kode 1)</td><td>17:41–17:55: level stabil 0–6,7%, alarm 1, pompa tetap OFF. Di seluruh 469 paket tidak ada pompa menyala otomatis saat alarm aktif</td><td>Sesuai</td></tr>
-<tr><td>4</td><td>Probe tanah dicabut</td><td>Alarm probe (kode 2), pompa diblokir</td><td>Raw ADC 4095 → alarm 2 (17:34, 18:11:46, 18:16:08). Catatan: deteksi butuh 5 sampel, sehingga di 2 paket pompa sempat tercatat ON bersamaan raw 4095 sebelum alarm aktif</td><td>Sesuai, dengan jeda deteksi</td></tr>
-<tr><td>5</td><td>Perintah manual dari dashboard</td><td>ESP32 menjalankan perintah</td><td>17:58:11 status manual OFF diterima ESP32 (field <code>manual</code> = 2), 17:58:41 kembali AUTO</td><td>Sesuai</td></tr>
-<tr><td>6</td><td>Stabilitas koneksi dan daya</td><td>Tidak ada putus</td><td>ESP32 restart 6 kali (alasan reset: power-on) dengan jeda data 46–115 detik</td><td>Belum sesuai</td></tr>
-</table>
+<figure><img src="img/tabel-4.png" alt="Tabel hasil pengujian"><figcaption>Tabel hasil pengujian.</figcaption></figure>
 <figure><img src="img/uji-probe.jpg" alt="Probe di gelas uji"><figcaption>Probe tanah di gelas uji. Memindahkan probe antara air dan udara dipakai untuk mensimulasikan tanah basah dan kering.</figcaption></figure>
 <p><strong>Kesesuaian dengan harapan:</strong> fungsi inti (membaca sensor, menyiram otomatis, mengunci pompa saat tangki kosong atau probe lepas, mengirim data, dan menerima perintah) berjalan sesuai rancangan. Yang belum sesuai adalah stabilitas daya: 6 kali restart berjenis power-on mengarah ke catu yang sempat terputus (kabel atau adaptor), bukan brownout akibat pompa seperti masalah 12 November.</p>
 
@@ -158,7 +120,6 @@ Browser --POST--------> /watering/cmd       (perintah ON / OFF / AUTO)</pre>
 <li>Catu daya belum stabil (6 restart saat sesi uji akhir).</li>
 </ul>
 
-<figure><img src="img/poster.jpg" alt="Poster proyek"><figcaption>Poster proyek akhir (A3).</figcaption></figure>
 
 <h2>Tim</h2>
 <ul>
